@@ -1,0 +1,6 @@
+
+python -m venv handenv
+
+handenv\Scripts\activate
+
+pip install opencv-python mediapipe websocket-client

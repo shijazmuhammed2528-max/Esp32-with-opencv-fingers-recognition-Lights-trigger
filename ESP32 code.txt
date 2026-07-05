@@ -1,0 +1,95 @@
+// ESP32_WebSocket_Relays.ino
+#include <WiFi.h>
+#include <WebSocketsServer.h>
+
+const char* ssid = "Your Wi-Fi Name";
+const char* password = "Your Wi-Fi Password";
+
+WebSocketsServer webSocket = WebSocketsServer(81); // WS port 81
+
+// Use GPIO 14, 27, 26, 25 on ESP32
+int relayPins[] = {14, 27, 26, 25}; // change if you want other pins
+const int RELAY_COUNT = 4;
+
+void handleMessage(uint8_t num, char * payload) {
+  // payload expected as 4-char string: "IMRP" each char '1' or '0'
+  Serial.print("WS msg from ");
+  Serial.print(num);
+  Serial.print(": ");
+  Serial.println(payload);
+
+  String s = String(payload);
+  if (s.length() >= RELAY_COUNT) {
+    for (int i = 0; i < RELAY_COUNT; ++i) {
+      char c = s.charAt(i);
+      if (c == '1') {
+        digitalWrite(relayPins[i], LOW);  // active LOW => ON
+        Serial.printf("relay %d -> ON\n", i+1);
+      } else {
+        digitalWrite(relayPins[i], HIGH); // OFF
+        Serial.printf("relay %d -> OFF\n", i+1);
+      }
+    }
+    // optional: send ack
+    webSocket.sendTXT(num, "ACK");
+  } else {
+    Serial.println("Bad payload length");
+  }
+}
+
+void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
+  switch(type) {
+    case WStype_CONNECTED: {
+        IPAddress ip = webSocket.remoteIP(num);
+        Serial.printf("Client %u connected from %s\n", num, ip.toString().c_str());
+        webSocket.sendTXT(num, "HELLO");
+      }
+      break;
+    case WStype_TEXT: {
+        // Null-terminate payload for safety
+        char msg[128];
+        size_t l = min((size_t)127, length);
+        memcpy(msg, payload, l);
+        msg[l] = 0;
+        handleMessage(num, msg);
+      }
+      break;
+    case WStype_DISCONNECTED:
+      Serial.printf("Client %u disconnected\n", num);
+      break;
+    default:
+      break;
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(100);
+
+  // set pins and default OFF (HIGH)
+  for (int i = 0; i < RELAY_COUNT; ++i) {
+    pinMode(relayPins[i], OUTPUT);
+    digitalWrite(relayPins[i], HIGH); // relays OFF by default (active LOW)
+  }
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(300);
+    Serial.print(".");
+  }
+  Serial.println();
+  Serial.print("IP: ");
+  Serial.println(WiFi.localIP());
+
+  // Start WebSocket server
+  webSocket.begin();
+  webSocket.onEvent(webSocketEvent);
+  Serial.println("WebSocket server started on port 81");
+}
+
+void loop() {
+  webSocket.loop();
+  // you can add periodic tasks here if needed
+}
